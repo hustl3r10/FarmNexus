@@ -13,7 +13,7 @@ $user_name = $_SESSION['username'] ?? 'Farmer';
 
 // 3. Routing
 $page = $_GET['page'] ?? 'dashboard';
-$allowed_pages = ['dashboard', 'market', 'history', 'weather']; // Added 'weather'
+$allowed_pages = ['dashboard', 'chatbot', 'history', 'weather']; // Changed 'market' to 'chatbot'
 
 if (!in_array($page, $allowed_pages)) {
     $page = 'dashboard';
@@ -24,7 +24,7 @@ if (!in_array($page, $allowed_pages)) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AgroSafeAI - <?php echo ucfirst($page); ?></title>
+    <title>FarmNexus - <?php echo ucfirst($page); ?></title>
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,7 @@ if (!in_array($page, $allowed_pages)) {
     <style>
         :root {
             --sidebar-width: 280px;
-            --primary-color: #2ecc71;
+            --primary-color: #1b15ce;
             --dark-bg: #1e272e;
             --sidebar-gradient: linear-gradient(180deg, #0f2027 0%, #203a43 100%);
             --glass-white: rgba(255, 255, 255, 0.05);
@@ -47,7 +47,7 @@ if (!in_array($page, $allowed_pages)) {
 
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
-            background-color: #f8f9fa; /* Light gray background for content */
+            background-color: #cbcbcb; /* Light gray background for content */
             overflow-x: hidden;
         }
 
@@ -162,7 +162,7 @@ if (!in_array($page, $allowed_pages)) {
 
     <nav class="sidebar">
         <div class="brand">
-            <i class="fas fa-leaf me-2"></i> AgroSafe<span class="text-white">AI</span>
+            <i class="fas fa-seedling hero-pattern"></i> Farm<span class="text-white">Nexus</span>
         </div>
         
         <div class="nav-links">
@@ -170,8 +170,8 @@ if (!in_array($page, $allowed_pages)) {
                 <i class="fa-solid fa-table-cells-large"></i> Dashboard
             </a>
             
-            <a href="index.php?page=market" class="nav-link <?php echo ($page == 'market') ? 'active' : ''; ?>">
-                <i class="fas fa-chart-line"></i> Market Data
+            <a href="index.php?page=chatbot" class="nav-link <?php echo ($page == 'chatbot') ? 'active' : ''; ?>">
+                <i class="fas fa-robot"></i> AI Chatbot
             </a>
             
             <a href="index.php?page=history" class="nav-link <?php echo ($page == 'history') ? 'active' : ''; ?>">

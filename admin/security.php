@@ -18,55 +18,179 @@ $page_name = 'security';
 $msg = "";
 $error = "";
 
-// --- FETCH CURRENT ADMIN PROFILE ---
-$stmt = $pdo->query("SELECT setting_value FROM settings WHERE setting_key = 'admin_username'");
-$current_admin_username = $stmt->fetchColumn() ?? 'admin';
+// --- CREATE admins TABLE (if not exists) + seed from settings ---
+$pdo->exec("CREATE TABLE IF NOT EXISTS admins (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(100) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    email VARCHAR(255) DEFAULT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)");
+if ((int)$pdo->query("SELECT COUNT(*) FROM admins")->fetchColumn() === 0) {
+    $seed = $pdo->query("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('admin_username','admin_password_hash','admin_email')")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $su = $seed['admin_username'] ?? 'admin';
+    $sh = $seed['admin_password_hash'] ?? password_hash('admin123', PASSWORD_DEFAULT);
+    $se = isset($seed['admin_email']) && $seed['admin_email'] !== '' ? $seed['admin_email'] : null;
+    $pdo->prepare("INSERT INTO admins (username, password_hash, email) VALUES (?,?,?)")->execute([$su, $sh, $se]);
+}
 
+// --- HANDLE ADMIN CRUD ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $adm_action = $_POST['action'] ?? '';
 
-// --- HANDLE FORM SUBMISSION: PROFILE UPDATE ---
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'update_admin_profile') {
-    
-    $new_username = trim($_POST['new_username']);
-    $new_password = $_POST['new_password'];
-    $confirm_password = $_POST['confirm_password'];
+    if ($adm_action === 'update_admin_profile') {
+        $admin_id        = (int)($_POST['admin_id'] ?? 0);
+        $new_username    = trim($_POST['new_username'] ?? '');
+        $new_admin_email = trim($_POST['new_admin_email'] ?? '');
+        $new_password    = $_POST['new_password'] ?? '';
+        $confirm_password = $_POST['confirm_password'] ?? '';
 
-    if (!empty($new_password) && $new_password !== $confirm_password) {
-        $error = "New Password and Confirmation do not match.";
-    } elseif (empty($new_username)) {
-        $error = "Username cannot be empty.";
-    } else {
-        try {
-            // 1. Update Username
-            $stmt = $pdo->prepare("UPDATE settings SET setting_value = ? WHERE setting_key = 'admin_username'");
-            $stmt->execute([$new_username]);
-
-            // 2. Update Password (Only if provided)
-            if (!empty($new_password)) {
-                $hashed_password = password_hash($new_password, PASSWORD_DEFAULT);
-                $stmt = $pdo->prepare("UPDATE settings SET setting_value = ? WHERE setting_key = 'admin_password_hash'");
-                $stmt->execute([$hashed_password]);
-                $msg = "Admin Username and Password updated successfully!";
+        if (!empty($new_password) && $new_password !== $confirm_password) {
+            $error = "New Password and Confirmation do not match.";
+        } elseif (empty($new_username)) {
+            $error = "Username cannot be empty.";
+        } else {
+            $chk = $pdo->prepare("SELECT COUNT(*) FROM admins WHERE username = ? AND id != ?");
+            $chk->execute([$new_username, $admin_id]);
+            if ($chk->fetchColumn() > 0) {
+                $error = "That username is already in use by another admin.";
             } else {
-                $msg = "Admin Username updated successfully! Password unchanged.";
+                try {
+                    $email_val = $new_admin_email !== '' ? $new_admin_email : null;
+                    if (!empty($new_password)) {
+                        $h = password_hash($new_password, PASSWORD_DEFAULT);
+                        $pdo->prepare("UPDATE admins SET username=?, email=?, password_hash=? WHERE id=?")->execute([$new_username, $email_val, $h, $admin_id]);
+                    } else {
+                        $pdo->prepare("UPDATE admins SET username=?, email=? WHERE id=?")->execute([$new_username, $email_val, $admin_id]);
+                    }
+                    $msg = "Admin updated successfully!";
+                } catch (Exception $e) {
+                    $error = "Database error during update.";
+                }
             }
-            
-            $current_admin_username = $new_username; // Update display name
-        
-        } catch (Exception $e) {
-            $error = "Database error during update.";
+        }
+
+    } elseif ($adm_action === 'add_admin') {
+        $a_username    = trim($_POST['a_username'] ?? '');
+        $a_email       = trim($_POST['a_email'] ?? '');
+        $a_password    = $_POST['a_password'] ?? '';
+        $a_confirm_pwd = $_POST['a_confirm_password'] ?? '';
+
+        if (empty($a_username) || empty($a_password)) {
+            $error = "Username and password are required.";
+        } elseif ($a_password !== $a_confirm_pwd) {
+            $error = "Passwords do not match.";
+        } elseif (strlen($a_password) < 8) {
+            $error = "Password must be at least 8 characters.";
+        } else {
+            $chk = $pdo->prepare("SELECT COUNT(*) FROM admins WHERE username = ?");
+            $chk->execute([$a_username]);
+            if ($chk->fetchColumn() > 0) {
+                $error = "Admin username already exists.";
+            } else {
+                $h = password_hash($a_password, PASSWORD_DEFAULT);
+                $pdo->prepare("INSERT INTO admins (username, password_hash, email) VALUES (?,?,?)")->execute([$a_username, $h, $a_email !== '' ? $a_email : null]);
+                $msg = "Admin '{$a_username}' added successfully.";
+            }
+        }
+
+    } elseif ($adm_action === 'delete_admin') {
+        $del_id = (int)($_POST['admin_id'] ?? 0);
+        $total  = (int)$pdo->query("SELECT COUNT(*) FROM admins")->fetchColumn();
+        if ($total <= 1) {
+            $error = "Cannot remove the only admin account.";
+        } else {
+            $del_row = $pdo->prepare("SELECT username FROM admins WHERE id = ?");
+            $del_row->execute([$del_id]);
+            $del_name = $del_row->fetchColumn();
+            if ($del_name) {
+                $pdo->prepare("DELETE FROM admins WHERE id = ?")->execute([$del_id]);
+                $msg = "Admin '{$del_name}' removed.";
+            }
         }
     }
 }
 
+$test_user_id = 1;
 
-// --- AUDIT TRAIL SIMULATION ---
-$audit_logs = [
-    ["time"=>"2025-12-13 10:05", "user"=>"admin", "action"=>"Updated Market Prices", "result"=>"Success"],
-    ["time"=>"2025-12-13 09:40", "user"=>"user_401", "action"=>"Account created", "result"=>"Success"],
-    ["time"=>"2025-12-12 23:15", "user"=>"dev_admin", "action"=>"Accessed User Table", "result"=>"Success"],
-    ["time"=>"2025-12-12 18:30", "user"=>"user_102", "action"=>"Failed login attempt (3x)", "result"=>"Warning"],
-];
-$test_user_id = 1; 
+// --- HANDLE FARMER CRUD ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $f_action = $_POST['action'] ?? '';
+
+    if ($f_action === 'add_farmer') {
+        $f_username = trim($_POST['f_username'] ?? '');
+        $f_fullname = trim($_POST['f_fullname'] ?? '');
+        $f_email    = trim($_POST['f_email'] ?? '');
+        $f_phone    = trim($_POST['f_phone'] ?? '');
+        $f_location = trim($_POST['f_location'] ?? '');
+        $f_password = $_POST['f_password'] ?? '';
+        if (empty($f_username) || empty($f_email) || empty($f_password)) {
+            $error = "Username, email and password are required.";
+        } else {
+            $chk = $pdo->prepare("SELECT COUNT(*) FROM users WHERE username=? OR email=?");
+            $chk->execute([$f_username, $f_email]);
+            if ($chk->fetchColumn() > 0) {
+                $error = "Username or email already exists.";
+            } else {
+                $ins = $pdo->prepare("INSERT INTO users (username, full_name, email, phone, location, password, created_at) VALUES (?,?,?,?,?,?,NOW())");
+                $ins->execute([$f_username, $f_fullname, $f_email, $f_phone, $f_location, password_hash($f_password, PASSWORD_DEFAULT)]);
+                $msg = "Farmer '{$f_username}' added successfully.";
+            }
+        }
+    } elseif ($f_action === 'edit_farmer') {
+        $f_id       = (int)($_POST['f_id'] ?? 0);
+        $f_username = trim($_POST['f_username'] ?? '');
+        $f_fullname = trim($_POST['f_fullname'] ?? '');
+        $f_email    = trim($_POST['f_email'] ?? '');
+        $f_phone    = trim($_POST['f_phone'] ?? '');
+        $f_location = trim($_POST['f_location'] ?? '');
+        $f_password = $_POST['f_password'] ?? '';
+        if (empty($f_username) || empty($f_email)) {
+            $error = "Username and email are required.";
+        } else {
+            $chk = $pdo->prepare("SELECT COUNT(*) FROM users WHERE (username=? OR email=?) AND id != ?");
+            $chk->execute([$f_username, $f_email, $f_id]);
+            if ($chk->fetchColumn() > 0) {
+                $error = "Username or email already in use by another user.";
+            } else {
+                if (!empty($f_password)) {
+                    $upd = $pdo->prepare("UPDATE users SET username=?, full_name=?, email=?, phone=?, location=?, password=? WHERE id=?");
+                    $upd->execute([$f_username, $f_fullname, $f_email, $f_phone, $f_location, password_hash($f_password, PASSWORD_DEFAULT), $f_id]);
+                } else {
+                    $upd = $pdo->prepare("UPDATE users SET username=?, full_name=?, email=?, phone=?, location=? WHERE id=?");
+                    $upd->execute([$f_username, $f_fullname, $f_email, $f_phone, $f_location, $f_id]);
+                }
+                $msg = "Farmer updated successfully.";
+            }
+        }
+    } elseif ($f_action === 'delete_farmer') {
+        $f_id = (int)($_POST['f_id'] ?? 0);
+        $d_stmt = $pdo->prepare("SELECT username FROM users WHERE id=?");
+        $d_stmt->execute([$f_id]);
+        $d_name = $d_stmt->fetchColumn();
+        if ($d_name) {
+            $pdo->prepare("DELETE FROM users WHERE id=?")->execute([$f_id]);
+            $msg = "Farmer '{$d_name}' deleted.";
+        }
+    }
+}
+
+// --- FETCH FARMERS ---
+$farmer_search = trim($_GET['q'] ?? '');
+$f_params = [];
+$f_sql = "SELECT id, username, full_name, email, phone, location, created_at FROM users";
+if ($farmer_search) {
+    $f_sql .= " WHERE username LIKE ? OR full_name LIKE ? OR email LIKE ?";
+    $f_params = ["%$farmer_search%", "%$farmer_search%", "%$farmer_search%"];
+}
+$f_sql .= " ORDER BY created_at DESC";
+$f_stmt = $pdo->prepare($f_sql);
+$f_stmt->execute($f_params);
+$farmers = $f_stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// --- FETCH ADMINS LIST ---
+$admins_list = $pdo->query("SELECT id, username, email, created_at FROM admins ORDER BY created_at ASC")->fetchAll(PDO::FETCH_ASSOC);
+$session_admin = $_SESSION['admin_username'] ?? ($admins_list[0]['username'] ?? 'admin');
 ?>
 
 <!DOCTYPE html>
@@ -93,7 +217,7 @@ $test_user_id = 1;
 <body>
 
     <nav class="sidebar">
-        <div class="brand"><i class="fas fa-leaf text-success me-2"></i> AGRO<span class="text-white">SAFE</span></div>
+        <div class="brand"><i class="fas fa-seedling text-success me-2"></i> FARM<span class="text-white">NEXUS</span></div>
         <small class="fw-bold text-uppercase text-light mb-4 d-block opacity-75" style="font-size:0.7rem;">Admin Panel</small>
         <div class="nav flex-column">
             <a href="dashboard.php" class="nav-link"><i class="fas fa-tachometer-alt"></i> Dashboard</a>
@@ -123,39 +247,67 @@ $test_user_id = 1;
             <div class="alert alert-danger d-flex align-items-center rounded-3"><i class="fas fa-times-circle me-2"></i> <?php echo $error; ?></div>
         <?php endif; ?>
 
+        <div class="row g-4 mb-4">
+            <div class="col-12">
+                <div class="card-custom">
+                    <div class="d-flex justify-content-between align-items-center mb-4">
+                        <h5 class="fw-bold mb-0"><i class="fas fa-user-shield me-2 text-primary"></i>Manage Admin</h5>
+                        <button class="btn btn-primary btn-sm px-3 fw-bold" data-bs-toggle="modal" data-bs-target="#addAdminModal">
+                            <i class="fas fa-plus me-1"></i> Add Admin
+                        </button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead>
+                                <tr>
+                                    <th class="small text-muted fw-bold">Username</th>
+                                    <th class="small text-muted fw-bold">Email</th>
+                                    <th class="small text-muted fw-bold">Role</th>
+                                    <th class="small text-muted fw-bold">Created</th>
+                                    <th class="small text-muted fw-bold">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($admins_list as $adm): ?>
+                                <tr>
+                                    <td class="fw-bold">
+                                        <i class="fas fa-user-circle text-primary me-2"></i>
+                                        <?php echo htmlspecialchars($adm['username']); ?>
+                                        <?php if ($adm['username'] === $session_admin): ?><span class="badge bg-success bg-opacity-10 text-success ms-1">You</span><?php endif; ?>
+                                    </td>
+                                    <td class="text-muted small"><?php echo $adm['email'] ? htmlspecialchars($adm['email']) : '<span class="text-warning">Not set</span>'; ?></td>
+                                    <td><span class="badge bg-primary bg-opacity-10 text-primary fw-semibold">Super Admin</span></td>
+                                    <td class="small text-muted"><?php echo date('M d, Y', strtotime($adm['created_at'])); ?></td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-primary me-1"
+                                            data-bs-toggle="modal" data-bs-target="#editAdminModal"
+                                            data-id="<?php echo $adm['id']; ?>"
+                                            data-username="<?php echo htmlspecialchars($adm['username'], ENT_QUOTES); ?>"
+                                            data-email="<?php echo htmlspecialchars($adm['email'] ?? '', ENT_QUOTES); ?>">
+                                            <i class="fas fa-edit"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger"
+                                            data-bs-toggle="modal" data-bs-target="#deleteAdminModal"
+                                            data-id="<?php echo $adm['id']; ?>"
+                                            data-username="<?php echo htmlspecialchars($adm['username'], ENT_QUOTES); ?>"
+                                            <?php if (count($admins_list) <= 1): ?>disabled title="Cannot remove the only admin"<?php endif; ?>>
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="small text-muted mt-2 mb-0"><?php echo count($admins_list); ?> admin(s) registered.</p>
+                </div>
+            </div>
+        </div>
+
         <div class="row g-4 mb-5">
             
-            <div class="col-lg-4">
+            <div class="col-lg-5">
                 <div class="card-custom">
-                    <h5 class="fw-bold mb-4"><i class="fas fa-user-circle me-2 text-primary"></i>Admin Profile</h5>
-                    <p class="small text-muted mb-4">Update your login credentials (Username is for display and login).</p>
-                    
-                    <form method="POST">
-                        <input type="hidden" name="action" value="update_admin_profile">
-                        
-                        <div class="mb-3">
-                            <label class="form-label small text-muted">Current Username</label>
-                            <input type="text" name="new_username" class="form-control" value="<?php echo htmlspecialchars($current_admin_username); ?>" required>
-                        </div>
-
-                        <div class="mb-3">
-                            <label class="form-label small text-muted">New Password (Leave blank to keep current)</label>
-                            <input type="password" name="new_password" class="form-control" placeholder="••••••••">
-                        </div>
-
-                        <div class="mb-4">
-                            <label class="form-label small text-muted">Confirm New Password</label>
-                            <input type="password" name="confirm_password" class="form-control" placeholder="••••••••">
-                        </div>
-
-                        <button type="submit" class="btn btn-primary btn-action py-2">
-                            <i class="fas fa-save me-2"></i>Save Credentials
-                        </button>
-                    </form>
-                    
-                </div>
-                
-                <div class="card-custom mt-4">
                     <h5 class="fw-bold mb-4"><i class="fas fa-user-lock me-2 text-primary"></i>Data Privacy & Portability</h5>
                     
                     <p class="small text-muted mb-4">Manage requests for personal data deletion and export.</p>
@@ -183,60 +335,228 @@ $test_user_id = 1;
                 </div>
             </div>
 
-            <div class="col-lg-8">
-                 <div class="card-custom">
-                    <h5 class="fw-bold mb-4"><i class="fas fa-file-contract me-2 text-dark"></i>Legal Pages Manager</h5>
-                    <p class="small text-muted mb-4">You must inform users what data you collect (Email, Location, Scans, Images) before using the service. </p>
-                    
-                    <form method="POST">
-                        <input type="hidden" name="action" value="save_legal">
-                        <div class="row g-4">
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Privacy Policy (Last Updated: <?php echo date('M d'); ?>)</label>
-                                <textarea class="form-control" rows="6" placeholder="[Template] We collect email, password (hashed), and location data for weather services..."></textarea>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Terms of Service</label>
-                                <textarea class="form-control" rows="6" placeholder="[Template] Users grant us license to use uploaded images for AI training purposes..."></textarea>
-                            </div>
-                        </div>
-                        <button type="submit" class="btn btn-success mt-4 px-4 py-2 fw-bold"><i class="fas fa-save me-2"></i>Save Legal Documents</button>
-                    </form>
-                </div>
+            <!-- Manage Users Column -->
+            <div class="col-lg-7">
+                <div class="card-custom">
+                    <div class="d-flex justify-content-between align-items-center mb-4">
+                        <h5 class="fw-bold mb-0"><i class="fas fa-users me-2 text-success"></i>Manage Users</h5>
+                        <button class="btn btn-success btn-sm px-3 fw-bold" data-bs-toggle="modal" data-bs-target="#addFarmerModal">
+                            <i class="fas fa-plus me-1"></i> Add Farmer
+                        </button>
+                    </div>
 
-                <div class="card-custom mt-4">
-                    <h5 class="fw-bold mb-4"><i class="fas fa-clipboard-list me-2 text-dark"></i>System Audit Trail (Last 6 Events)</h5>
+                    <form method="GET" class="mb-3">
+                        <div class="input-group">
+                            <input type="text" name="q" class="form-control" placeholder="Search username, name or email..." value="<?php echo htmlspecialchars($farmer_search); ?>">
+                            <button class="btn btn-outline-secondary" type="submit"><i class="fas fa-search"></i></button>
+                            <?php if ($farmer_search): ?><a href="security.php" class="btn btn-outline-danger"><i class="fas fa-times"></i></a><?php endif; ?>
+                        </div>
+                    </form>
+
                     <div class="table-responsive">
-                        <table class="table table-custom table-hover align-middle log-table">
+                        <table class="table table-hover align-middle">
                             <thead>
                                 <tr>
-                                    <th>Timestamp</th>
-                                    <th>User</th>
-                                    <th>Action Performed</th>
-                                    <th>Result</th>
+                                    <th class="small text-muted fw-bold">#</th>
+                                    <th class="small text-muted fw-bold">Username</th>
+                                    <th class="small text-muted fw-bold">Full Name</th>
+                                    <th class="small text-muted fw-bold">Email</th>
+                                    <th class="small text-muted fw-bold">Location</th>
+                                    <th class="small text-muted fw-bold">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php foreach($audit_logs as $log): ?>
+                                <?php if (empty($farmers)): ?>
+                                <tr><td colspan="6" class="text-center text-muted py-4">No users found.</td></tr>
+                                <?php else: ?>
+                                <?php foreach ($farmers as $f): ?>
                                 <tr>
-                                    <td class="text-muted"><?php echo $log['time']; ?></td>
-                                    <td class="fw-bold"><?php echo $log['user']; ?></td>
-                                    <td><?php echo $log['action']; ?></td>
+                                    <td class="text-muted small"><?php echo $f['id']; ?></td>
+                                    <td class="fw-bold"><?php echo htmlspecialchars($f['username']); ?></td>
+                                    <td><?php echo htmlspecialchars($f['full_name'] ?? '—'); ?></td>
+                                    <td class="small text-muted"><?php echo htmlspecialchars($f['email']); ?></td>
+                                    <td class="small"><?php echo htmlspecialchars($f['location'] ?? '—'); ?></td>
                                     <td>
-                                        <span class="badge bg-<?php echo strtolower($log['result']); ?> bg-opacity-10 text-<?php echo strtolower($log['result']); ?>">
-                                            <?php echo $log['result']; ?>
-                                        </span>
+                                        <button class="btn btn-sm btn-outline-primary me-1"
+                                            data-bs-toggle="modal" data-bs-target="#editFarmerModal"
+                                            data-id="<?php echo $f['id']; ?>"
+                                            data-username="<?php echo htmlspecialchars($f['username'], ENT_QUOTES); ?>"
+                                            data-fullname="<?php echo htmlspecialchars($f['full_name'] ?? '', ENT_QUOTES); ?>"
+                                            data-email="<?php echo htmlspecialchars($f['email'], ENT_QUOTES); ?>"
+                                            data-phone="<?php echo htmlspecialchars($f['phone'] ?? '', ENT_QUOTES); ?>"
+                                            data-location="<?php echo htmlspecialchars($f['location'] ?? '', ENT_QUOTES); ?>">
+                                            <i class="fas fa-edit"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger"
+                                            data-bs-toggle="modal" data-bs-target="#deleteFarmerModal"
+                                            data-id="<?php echo $f['id']; ?>"
+                                            data-username="<?php echo htmlspecialchars($f['username'], ENT_QUOTES); ?>">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
                                     </td>
                                 </tr>
                                 <?php endforeach; ?>
+                                <?php endif; ?>
                             </tbody>
                         </table>
                     </div>
+                    <p class="small text-muted mt-2 mb-0"><?php echo count($farmers); ?> user(s) found.</p>
                 </div>
             </div>
 
         </div>
     </div>
+
+<!-- Edit Admin Modal -->
+<div class="modal fade" id="editAdminModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" class="modal-content">
+            <input type="hidden" name="action" value="update_admin_profile">
+            <input type="hidden" name="admin_id" id="admin_edit_id">
+            <div class="modal-header"><h5 class="modal-title fw-bold"><i class="fas fa-user-shield me-2 text-primary"></i>Edit Admin</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small">Username <span class="text-danger">*</span></label>
+                    <input type="text" name="new_username" id="admin_edit_username" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small">Admin Email <small class="text-muted">(for password reset OTP)</small></label>
+                    <input type="email" name="new_admin_email" id="admin_edit_email" class="form-control" placeholder="admin@example.com">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small">New Password <small class="text-muted">(leave blank to keep current)</small></label>
+                    <input type="password" name="new_password" class="form-control" placeholder="••••••••" minlength="8">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small">Confirm New Password</label>
+                    <input type="password" name="confirm_password" class="form-control" placeholder="••••••••">
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary fw-bold px-4"><i class="fas fa-save me-2"></i>Save Changes</button></div>
+        </form>
+    </div>
+</div>
+
+<!-- Add Admin Modal -->
+<div class="modal fade" id="addAdminModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" class="modal-content">
+            <input type="hidden" name="action" value="add_admin">
+            <div class="modal-header"><h5 class="modal-title fw-bold"><i class="fas fa-user-plus me-2 text-primary"></i>Add New Admin</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label small">Username <span class="text-danger">*</span></label><input type="text" name="a_username" class="form-control" required></div>
+                <div class="mb-3"><label class="form-label small">Email <small class="text-muted">(for password reset OTP)</small></label><input type="email" name="a_email" class="form-control" placeholder="admin@example.com"></div>
+                <div class="mb-3"><label class="form-label small">Password <span class="text-danger">*</span></label><input type="password" name="a_password" class="form-control" required minlength="8"></div>
+                <div class="mb-3"><label class="form-label small">Confirm Password <span class="text-danger">*</span></label><input type="password" name="a_confirm_password" class="form-control" required minlength="8"></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary fw-bold px-4"><i class="fas fa-user-plus me-2"></i>Add Admin</button></div>
+        </form>
+    </div>
+</div>
+
+<!-- Delete Admin Modal -->
+<div class="modal fade" id="deleteAdminModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" class="modal-content">
+            <input type="hidden" name="action" value="delete_admin">
+            <input type="hidden" name="admin_id" id="delete_admin_id">
+            <div class="modal-header"><h5 class="modal-title fw-bold text-danger">Remove Admin</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body text-center">
+                <i class="fas fa-exclamation-triangle fa-3x text-warning mb-3 d-block"></i>
+                <p>Remove admin <strong id="delete_admin_username"></strong>?<br><small class="text-muted">This action cannot be undone.</small></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger fw-bold px-4">Remove</button></div>
+        </form>
+    </div>
+</div>
+
+<!-- Add Farmer Modal -->
+<div class="modal fade" id="addFarmerModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" class="modal-content">
+            <input type="hidden" name="action" value="add_farmer">
+            <div class="modal-header"><h5 class="modal-title fw-bold">Add New Farmer</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label small">Username <span class="text-danger">*</span></label><input type="text" name="f_username" class="form-control" required></div>
+                <div class="mb-3"><label class="form-label small">Full Name</label><input type="text" name="f_fullname" class="form-control"></div>
+                <div class="mb-3"><label class="form-label small">Email <span class="text-danger">*</span></label><input type="email" name="f_email" class="form-control" required></div>
+                <div class="mb-3"><label class="form-label small">Phone</label><input type="text" name="f_phone" class="form-control"></div>
+                <div class="mb-3"><label class="form-label small">Location</label><input type="text" name="f_location" class="form-control"></div>
+                <div class="mb-3"><label class="form-label small">Password <span class="text-danger">*</span></label><input type="password" name="f_password" class="form-control" required minlength="8"></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success fw-bold px-4">Add Farmer</button></div>
+        </form>
+    </div>
+</div>
+
+<!-- Edit Farmer Modal -->
+<div class="modal fade" id="editFarmerModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" class="modal-content">
+            <input type="hidden" name="action" value="edit_farmer">
+            <input type="hidden" name="f_id" id="edit_f_id">
+            <div class="modal-header"><h5 class="modal-title fw-bold">Edit Farmer</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label small">Username <span class="text-danger">*</span></label><input type="text" name="f_username" id="edit_f_username" class="form-control" required></div>
+                <div class="mb-3"><label class="form-label small">Full Name</label><input type="text" name="f_fullname" id="edit_f_fullname" class="form-control"></div>
+                <div class="mb-3"><label class="form-label small">Email <span class="text-danger">*</span></label><input type="email" name="f_email" id="edit_f_email" class="form-control" required></div>
+                <div class="mb-3"><label class="form-label small">Phone</label><input type="text" name="f_phone" id="edit_f_phone" class="form-control"></div>
+                <div class="mb-3"><label class="form-label small">Location</label><input type="text" name="f_location" id="edit_f_location" class="form-control"></div>
+                <div class="mb-3"><label class="form-label small">New Password <small class="text-muted">(leave blank to keep current)</small></label><input type="password" name="f_password" class="form-control" minlength="8"></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary fw-bold px-4">Save Changes</button></div>
+        </form>
+    </div>
+</div>
+
+<!-- Delete Farmer Modal -->
+<div class="modal fade" id="deleteFarmerModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" class="modal-content">
+            <input type="hidden" name="action" value="delete_farmer">
+            <input type="hidden" name="f_id" id="delete_f_id">
+            <div class="modal-header"><h5 class="modal-title fw-bold text-danger">Delete Farmer</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body text-center">
+                <i class="fas fa-exclamation-triangle fa-3x text-warning mb-3 d-block"></i>
+                <p>Delete farmer <strong id="delete_f_username"></strong>?<br><small class="text-muted">All scan history will remain in the database.</small></p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger fw-bold px-4">Delete</button></div>
+        </form>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+const editAdminModal = document.getElementById('editAdminModal');
+editAdminModal.addEventListener('show.bs.modal', function(e) {
+    const btn = e.relatedTarget;
+    document.getElementById('admin_edit_id').value       = btn.dataset.id;
+    document.getElementById('admin_edit_username').value = btn.dataset.username;
+    document.getElementById('admin_edit_email').value    = btn.dataset.email;
+});
+const deleteAdminModal = document.getElementById('deleteAdminModal');
+deleteAdminModal.addEventListener('show.bs.modal', function(e) {
+    const btn = e.relatedTarget;
+    document.getElementById('delete_admin_id').value             = btn.dataset.id;
+    document.getElementById('delete_admin_username').textContent = btn.dataset.username;
+});
+const editFarmerModal = document.getElementById('editFarmerModal');
+editFarmerModal.addEventListener('show.bs.modal', function(e) {
+    const btn = e.relatedTarget;
+    document.getElementById('edit_f_id').value       = btn.dataset.id;
+    document.getElementById('edit_f_username').value = btn.dataset.username;
+    document.getElementById('edit_f_fullname').value = btn.dataset.fullname;
+    document.getElementById('edit_f_email').value    = btn.dataset.email;
+    document.getElementById('edit_f_phone').value    = btn.dataset.phone;
+    document.getElementById('edit_f_location').value = btn.dataset.location;
+});
+const deleteFarmerModal = document.getElementById('deleteFarmerModal');
+deleteFarmerModal.addEventListener('show.bs.modal', function(e) {
+    const btn = e.relatedTarget;
+    document.getElementById('delete_f_id').value          = btn.dataset.id;
+    document.getElementById('delete_f_username').textContent = btn.dataset.username;
+});
+</script>
 
 </body>
 </html>

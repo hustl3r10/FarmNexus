@@ -1,6 +1,5 @@
 <?php
 /**
- * AgroSafeAI Smart Data Studio - Ultimate Edition v2
  * Features: Pagination, Sorting, Advanced Filtering, Export, AI Retraining
  */
 session_start();
@@ -204,7 +203,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Smart Data Studio | AgroSafeAI</title>
+    <title>Smart Data Studio | FarmNexus</title>
     
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -236,7 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body>
 
     <nav class="sidebar">
-        <h4 class="fw-bold text-dark mb-5 text-center">AGRO<span class="text-primary">SAFE</span></h4>
+        <h4 class="fw-bold text-dark mb-5 text-center">FARM<span class="text-primary">NEXUS</span></h4>
         
         <style>
         :root {
@@ -300,7 +299,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <nav class="sidebar">
         <div class="brand">
-            <i class="fas fa-leaf text-success me-2"></i> AGRO<span class="text-white">SAFE</span>
+            <i class="fas fa-seedling text-success me-2"></i> FARM<span class="text-white">NEXUS</span>
         </div>
         <small class="fw-bold text-uppercase text-light mb-4 d-block opacity-75" style="font-size:0.7rem;">
             Data Studio

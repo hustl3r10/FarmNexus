@@ -65,7 +65,7 @@ foreach ($all_rows as $h) {
 
 <style>
     :root {
-        --primary-gradient: linear-gradient(135deg, #2ecc71 0%, #27ae60 100%);
+        --primary-gradient: linear-gradient(135deg, #000050 0%, #2730ae 100%);
         --glass-surface: rgba(255, 255, 255, 0.98);
         --radius-lg: 24px;
         --radius-md: 16px;

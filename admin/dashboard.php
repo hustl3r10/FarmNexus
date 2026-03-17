@@ -1,6 +1,8 @@
 <?php
 // admin/dashboard.php
-session_start();
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
 // 1. SECURITY: ENSURE ADMIN LOGIN
 if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
@@ -23,16 +25,33 @@ $page_name = 'dashboard';
 // ==========================================================================
 
 // --- A. WEATHER & AI INTELLIGENCE (FOR THE VISUAL WIDGETS) ---
-require_once __DIR__ . '/../includes/ai_prediction.php'; 
-$forecaster = new DiseaseForecaster();
-$current = $forecaster->getWeatherData(); 
-$risk_analysis = $forecaster->predictRisk($current);
+require_once __DIR__ . '/../includes/ai_prediction.php';
+
+// Resolve location priority: query param -> session -> most common farmer location -> default
+$selectedLocation = trim((string)($_GET['location'] ?? ''));
+if ($selectedLocation === '') {
+    $selectedLocation = trim((string)($_SESSION['location'] ?? ''));
+}
+if ($selectedLocation === '') {
+    $locStmt = $pdo->query("SELECT location FROM users WHERE location IS NOT NULL AND location <> '' GROUP BY location ORDER BY COUNT(*) DESC LIMIT 1");
+    $selectedLocation = trim((string)($locStmt->fetchColumn() ?: ''));
+}
+if ($selectedLocation === '') {
+    $selectedLocation = 'Manila,PH';
+}
+
+$forecaster = new DiseaseForecaster($selectedLocation);
+$current = $forecaster->getWeatherData();
+$risk_analysis = $forecaster->predictRisk($current, $selectedLocation);
 
 // Fallbacks
 $temp = $current['temp'] ?? 30;
 $humid = $current['humidity'] ?? 70;
 $desc = $current['desc'] ?? 'Partly Cloudy';
-$wind_speed = 12;
+$windMps = (float)($current['wind_speed'] ?? 3.3);
+$wind_speed = round($windMps * 3.6, 1); // OpenWeather returns m/s
+$locationLabel = preg_replace('/,\s*PH$/i', '', $selectedLocation);
+$locationLabel = htmlspecialchars($locationLabel);
 $is_raining = (stripos($desc, 'rain') !== false);
 
 // --- AGRO-INTELLIGENCE CALCULATIONS ---
@@ -89,7 +108,7 @@ if ($api_usage > 80) $alerts[] = ["type"=>"warning", "msg"=>"Weather API quota n
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>AgroSafe Admin - Command Center</title>
+    <title>FarmNexus Admin - Command Center</title>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -180,7 +199,7 @@ if ($api_usage > 80) $alerts[] = ["type"=>"warning", "msg"=>"Weather API quota n
 <body>
 
     <nav class="sidebar">
-        <div class="brand"><i class="fas fa-leaf text-success me-2"></i> AGRO<span class="text-white">SAFE</span></div>
+        <div class="brand"><i class="fas fa-seedling text-success me-2"></i> FARM<span class="text-white">NEXUS</span></div>
         <small class="fw-bold text-uppercase text-light mb-4 d-block opacity-75" style="font-size:0.7rem;">Admin Panel</small>
         <div class="nav flex-column">
             <a href="dashboard.php" class="nav-link active"><i class="fas fa-tachometer-alt"></i> Dashboard</a>
@@ -219,7 +238,7 @@ if ($api_usage > 80) $alerts[] = ["type"=>"warning", "msg"=>"Weather API quota n
             <div class="col-12">
                 <div class="weather-hero">
                     <div class="row align-items-center">
-                        <div class="col-lg-7">
+                        <div class="col-12">
                             <div class="d-flex align-items-center mb-3">
                                 <div class="field-badge"><i class="fas fa-satellite-dish"></i> Live Field Sensor</div>
                                 <span class="opacity-75 fw-bold"><?php echo date('l, F j, Y'); ?></span>
@@ -228,7 +247,7 @@ if ($api_usage > 80) $alerts[] = ["type"=>"warning", "msg"=>"Weather API quota n
                                 <div class="temp-display me-4"><?php echo round($temp); ?>°</div>
                                 <div>
                                     <h3 class="fw-bold m-0"><?php echo $desc; ?></h3>
-                                    <span class="opacity-75 fw-bold">Feels like <?php echo round($temp + 2); ?>°</span>
+                                    <span class="opacity-75 fw-bold">Feels like <?php echo round($temp + 2); ?>° <span class="mx-2">•</span><i class="fas fa-location-dot me-1"></i><?php echo $locationLabel; ?></span>
                                 </div>
                             </div>
                             <div class="weather-meta">
@@ -237,29 +256,6 @@ if ($api_usage > 80) $alerts[] = ["type"=>"warning", "msg"=>"Weather API quota n
                                 <span><i class="fas fa-tint"></i> Humidity: <?php echo $humid; ?>%</span>
                             </div>
                         </div>
-
-                        <div class="col-lg-5 mt-4 mt-lg-0">
-                            
-                            <div class="alert-card risk">
-                                <div class="risk-title"><i class="fas fa-biohazard"></i> DISEASE OUTBREAK RISK</div>
-                                <div class="risk-desc">
-                                    <?php if ($risk_analysis['status'] == 'danger'): ?>
-                                        <?php echo $risk_analysis['data']['disease']; ?> is likely within 48hrs.
-                                    <?php else: ?>
-                                        No immediate disease threats detected.
-                                    <?php endif; ?>
-                                </div>
-                            </div>
-
-                            <div class="alert-card">
-                                <div class="advisor-header">PLANTING ADVISOR</div>
-                                <div class="advisor-body">
-                                    <span class="advisor-highlight"><?php echo $planting_status; ?>:</span>
-                                    <span class="advisor-text"><?php echo $planting_msg; ?></span>
-                                </div>
-                            </div>
-
-                        </div>
                     </div>
                 </div>
             </div>
@@ -267,28 +263,7 @@ if ($api_usage > 80) $alerts[] = ["type"=>"warning", "msg"=>"Weather API quota n
 
         <div class="row g-4">
             
-            <div class="col-lg-6">
-                <div class="widget-card">
-                    <div class="widget-title"><i class="fas fa-spray-can text-primary"></i> Spray Scheduler (Today)</div>
-                    <div class="spray-grid">
-                        <div class="spray-item si-morning">
-                            <span class="si-label">Morning</span>
-                            <span class="si-val"><?php echo $spray_morning; ?></span>
-                        </div>
-                        <div class="spray-item si-afternoon">
-                            <span class="si-label">Afternoon</span>
-                            <span class="si-val"><?php echo $spray_afternoon; ?></span>
-                        </div>
-                        <div class="spray-item si-evening">
-                            <span class="si-label">Evening</span>
-                            <span class="si-val"><?php echo $spray_evening; ?></span>
-                        </div>
-                    </div>
-                    <p class="small text-muted mt-3 mb-0"><i class="fas fa-info-circle me-1"></i> Based on wind speed & evaporation rates.</p>
-                </div>
-            </div>
-
-            <div class="col-lg-6">
+            <div class="col-12">
                 <div class="row g-4">
                     <div class="col-6">
                         <div class="widget-card d-flex align-items-center p-3">
@@ -331,98 +306,8 @@ if ($api_usage > 80) $alerts[] = ["type"=>"warning", "msg"=>"Weather API quota n
 
         </div>
 
-        <div class="row g-4 mt-4">
-            
-            <div class="col-lg-8">
-                <div class="stat-card h-100">
-                    <div class="d-flex justify-content-between align-items-center mb-4">
-                        <h5 class="fw-bold m-0"><i class="fas fa-microscope text-danger me-2"></i>Detection Summary</h5>
-                        <button class="btn btn-sm btn-outline-secondary">View Full Report</button>
-                    </div>
-                    
-                    <div class="row mb-4">
-                        <div class="col-4 border-end text-center">
-                            <h3 class="fw-bold text-dark mb-0"><?php echo number_format($total_scans); ?></h3>
-                            <small class="text-muted">Total Scans All-Time</small>
-                        </div>
-                        <div class="col-4 border-end text-center">
-                            <h3 class="fw-bold text-success mb-0"><?php echo $scans_today; ?></h3>
-                            <small class="text-muted">Scans Processed Today</small>
-                        </div>
-                        <div class="col-4 text-center">
-                            <h5 class="fw-bold text-primary mb-0 text-truncate">Tomato (Sim.)</h5>
-                            <small class="text-muted">Most Scanned Crop</small>
-                        </div>
-                    </div>
 
-                    <h6 class="text-uppercase text-muted small fw-bold mb-3">Top Detected Pathogens</h6>
-                    <div class="table-responsive">
-                        <table class="table table-custom table-hover align-middle">
-                            <thead class="bg-light">
-                                <tr>
-                                    <th>Disease Name</th>
-                                    <th>Frequency</th>
-                                    <th>Trend</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if(count($top_diseases) > 0): ?>
-                                    <?php foreach($top_diseases as $d): ?>
-                                    <tr>
-                                        <td class="fw-bold text-danger"><?php echo htmlspecialchars($d['diagnosis']); ?></td>
-                                        <td><?php echo $d['count']; ?> detections</td>
-                                        <td><span class="badge bg-danger bg-opacity-10 text-danger"><i class="fas fa-arrow-up"></i> Rising</span></td>
-                                    </tr>
-                                    <?php endforeach; ?>
-                                <?php else: ?>
-                                    <tr><td colspan="3" class="text-center text-muted">No scan data available yet.</td></tr>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-4">
-                
-                <div class="stat-card mb-4">
-                    <h6 class="fw-bold mb-3"><i class="fas fa-cloud-sun text-info me-2"></i>Weather API Status</h6>
-                    <div class="mb-3">
-                        <div class="d-flex justify-content-between small mb-1">
-                            <span>Daily Quota Usage</span>
-                            <span class="fw-bold"><?php echo $api_usage; ?>%</span>
-                        </div>
-                        <div class="progress" style="height: 6px;">
-                            <div class="progress-bar bg-info" style="width: <?php echo $api_usage; ?>%"></div>
-                        </div>
-                    </div>
-                    <ul class="list-unstyled small text-muted mb-0">
-                        <li class="mb-2"><i class="fas fa-map-marker-alt me-2"></i> Top Loc: <strong>Calabarzon</strong></li>
-                        <li><i class="fas fa-bell me-2"></i> 145 Rain Alerts Sent</li>
-                    </ul>
-                </div>
-
-                <div class="stat-card bg-light border">
-                    <h6 class="fw-bold mb-3">System Notifications</h6>
-                    <div class="d-flex flex-column gap-2">
-                        <?php foreach($alerts as $alert): ?>
-                            <div class="alert-item alert-<?php echo $alert['type']; ?>">
-                                <div class="d-flex align-items-start">
-                                    <i class="fas fa-info-circle mt-1 me-2 text-<?php echo $alert['type']; ?>"></i>
-                                    <small class="text-dark fw-bold"><?php echo $alert['msg']; ?></small>
-                                </div>
-                            </div>
-                        <?php endforeach; ?>
-                        
-                        <?php if(empty($alerts)): ?>
-                            <div class="text-center text-muted small py-3">No active system alerts.</div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
-
-        </div>
     </div>
 
 </body>
-</html>
+</html> 

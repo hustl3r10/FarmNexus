@@ -4,13 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AgroSafeAI - Login</title>
+    <title>FarmNexus - Login</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="stylesheet" href="assets/css/style.css">
     <style>
         body {
-            background: linear-gradient(135deg, #f4f7f6 0%, #e8f5e9 100%);
+            background: linear-gradient(135deg, #010485 0%, #02012e 100%);
             height: 100vh;
             display: flex;
             align-items: center;
@@ -19,13 +19,18 @@
         .auth-container { width: 100%; max-width: 420px; padding: 20px; }
         .auth-card { animation: fadeInUp 0.5s ease-out; }
         .hidden { display: none; }
-        .brand-login { font-size: 2rem; color: var(--primary-color); font-weight: 800; text-align: center; margin-bottom: 1.5rem; }
+        .brand-login { font-size: 2rem; 
+        color: var(--primary-color); 
+        font-weight: 800; 
+        text-align: center; 
+        margin-bottom: 1.5rem; 
+    }
     </style>
 </head>
 <body>
 
 <div class="auth-container">
-    <div class="brand-login"><i class="fas fa-leaf"></i> AgroSafeAI</div>
+    <div class="brand-login">FarmNexus</div>
 
     <?php if($error): ?>
         <div class="alert alert-danger border-0 shadow-sm"><i class="fas fa-exclamation-circle me-2"></i><?php echo $error; ?></div>
@@ -43,7 +48,7 @@
                 <label class="form-label small fw-bold text-muted">USERNAME</label>
                 <div class="input-group">
                     <span class="input-group-text bg-light border-0"><i class="fas fa-user text-muted"></i></span>
-                    <input type="text" name="username" class="form-control bg-light border-0 p-3" placeholder="Farmer123" required>
+                    <input type="text" name="username" class="form-control bg-light border-0 p-3" placeholder="Username" required>
                 </div>
             </div>
             <div class="mb-3">
@@ -68,21 +73,33 @@
     </div>
 
     <div id="register-form" class="custom-card auth-card hidden">
-        <h4 class="fw-bold mb-1">Join AgroSafeAI</h4>
+        <h4 class="fw-bold mb-1">Join FarmNexus</h4>
         <p class="text-muted small mb-4">Create your secure farm profile.</p>
         
         <form method="POST">
             <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">FULL NAME</label>
+                <input type="text" name="full_name" class="form-control bg-light border-0 p-3" placeholder="John Doe" required>
+            </div>
+            <div class="mb-3">
                 <label class="form-label small fw-bold text-muted">USERNAME</label>
-                <input type="text" name="username" class="form-control bg-light border-0 p-3" required>
+                <input type="text" name="username" class="form-control bg-light border-0 p-3" placeholder="Username" required>
             </div>
             <div class="mb-3">
                 <label class="form-label small fw-bold text-muted">EMAIL ADDRESS</label>
-                <input type="email" name="email" class="form-control bg-light border-0 p-3" required>
+                <input type="email" name="email" class="form-control bg-light border-0 p-3" placeholder="name@example.com" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">PHONE NUMBER</label>
+                <input type="tel" name="phone" class="form-control bg-light border-0 p-3" placeholder="(555) 123-4567" required>
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-muted">LOCATION</label>
+                <input type="text" name="location" class="form-control bg-light border-0 p-3" placeholder="e.g. Nairobi, Kenya" required>
             </div>
             <div class="mb-3">
                 <label class="form-label small fw-bold text-muted">PASSWORD</label>
-                <input type="password" name="password" class="form-control bg-light border-0 p-3" required>
+                <input type="password" name="password" class="form-control bg-light border-0 p-3" placeholder="••••••••" required>
             </div>
             <button type="submit" name="register" class="btn-primary-custom shadow w-100 py-3 mb-3">Create Account</button>
             <div class="text-center">
@@ -98,7 +115,7 @@
         <form>
             <div class="mb-3">
                 <label class="form-label small fw-bold text-muted">EMAIL ADDRESS</label>
-                <input type="email" class="form-control bg-light border-0 p-3" placeholder="name@farm.com">
+                <input type="email" class="form-control bg-light border-0 p-3" placeholder="name@email.com">
             </div>
             <button type="button" class="btn-primary-custom shadow w-100 py-3 mb-3" onclick="alert('Demo Mode: Contact admin reset.')">Send Link</button>
             <div class="text-center">
