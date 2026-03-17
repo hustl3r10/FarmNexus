@@ -4,6 +4,10 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+// Load local API keys (gitignored)
+$_local_cfg = __DIR__ . '/config.local.php';
+if (file_exists($_local_cfg)) { require_once $_local_cfg; }
+
 header('Content-Type: application/x-ndjson');
 header('Cache-Control: no-cache');
 header('X-Accel-Buffering: no');

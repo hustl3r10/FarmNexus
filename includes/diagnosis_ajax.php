@@ -4,6 +4,10 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+// Load local API keys (gitignored)
+$_local_cfg = __DIR__ . '/config.local.php';
+if (file_exists($_local_cfg)) { require_once $_local_cfg; }
+
 header('Content-Type: application/json');
 
 if (!isset($_SESSION['user_id'])) {
@@ -14,10 +18,6 @@ if (!isset($_SESSION['user_id'])) {
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     echo json_encode(['error' => 'Invalid request method']);
     exit;
-}
-
-if (!defined('OPENAI_API_KEY')) {
-    define('OPENAI_API_KEY', getenv('OPENAI_API_KEY') ?: '');
 }
 
 $symptomsInput = $_POST['symptom'] ?? [];
